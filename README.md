@@ -1,63 +1,79 @@
 # QR Dine
 
-QR Dine is a restaurant ordering platform with a Kotlin/Jetpack Compose Android app, a Next.js customer PWA, and a Supabase backend. It supports both table-based QR orders and authenticated online delivery or pickup orders.
+QR Dine is a restaurant ordering platform for table QR orders, online delivery and pickup, and restaurant operations. It includes a Next.js progressive web app (PWA), a Kotlin and Jetpack Compose Android app, and a shared Supabase backend.
 
-## Project components
+## What you can do
 
-| Component | Location | Purpose |
-|---|---|---|
-| Supabase backend | [`backend/`](./backend/README.md) | PostgreSQL schema, migrations, Row Level Security, Edge Functions, and database tests |
-| Android app | [`admin-android/`](./admin-android/README.md) | Restaurant owner and staff operations, platform administration, and customer ordering |
-| Customer PWA | [`customer-pwa/`](./customer-pwa/README.md) | QR/table ordering and online restaurant discovery and ordering |
+| Entry point | Workflow |
+| --- | --- |
+| `/t/<signed-token>` | Guests scan a table QR code, browse the menu, order without an account, request service or the bill, and leave a review. |
+| `/explore` | Customers sign in, browse approved restaurants, place delivery or pickup orders, and track order and payment status. |
+| `/restaurant` | Owners manage orders, menus, tables, billing, and sales in the browser. Waiters handle service and orders. Owners and kitchen staff can use **Kitchen display** to view accepted table orders and mark them ready. |
+| Android app | Owners and staff run restaurant operations, customers place online orders, and platform admins manage restaurant approvals, subscriptions, and payment records. |
 
-## Product areas
+Guests and online customers can cancel their own orders while the order is pending. When customers submit a UPI reference for an online order, they also upload a payment screenshot for the restaurant to verify. Restaurants handle any refund and record its status in QR Dine.
 
-- **Table ordering:** Guests scan a restaurant table QR code, browse the menu, place orders, request service or a bill, and leave a review.
-- **Online ordering:** Customers create a customer account, complete a delivery profile, and order from approved restaurants for delivery or pickup.
-- **Restaurant operations:** Owners and staff manage orders, menus, sizes, optional extras, offers, availability, tables, sales insights, and settings.
-- **Platform administration:** Platform admins review online-order applications, manage restaurant accounts and subscriptions, and record payments.
+## Repository layout
 
-Online ordering is distinct from QR/table ordering. A restaurant must be approved for online ordering and enable its online service before it appears in the online directory.
+| Directory | What's inside |
+| --- | --- |
+| [customer-pwa/](./customer-pwa/README.md) | Next.js and TypeScript web app for table ordering, online ordering, and the restaurant workspace |
+| [admin-android/](./admin-android/README.md) | Kotlin and Jetpack Compose app for Android 8.0 (API 26) and later |
+| [backend/](./backend/README.md) | Supabase Auth, PostgreSQL migrations and Row Level Security (RLS), Storage, Realtime, Edge Functions, and pgTAP tests |
 
-## Architecture
+## Run locally
 
-```text
-Android app ───────────────┐
-                           ├── Supabase Auth, PostgreSQL/RLS, Storage, Realtime, Edge Functions
-Customer PWA ──────────────┘
+### 1. Set up Supabase
+
+With Docker running and Node.js 22 or later with npm installed, run these commands from the repository root:
+
+```bash
+cd backend
+npx supabase start
+npx supabase test db
 ```
 
-The database is authoritative for authorization, order pricing, stock, and offer discounts. The Android app and PWA use the public Supabase anon/publishable key with scoped user sessions. Never ship a service-role key, QR signing secret, or other server secret in either client.
+From `backend/`, copy `supabase/functions/.env.example` to `supabase/functions/.env`. Set `QR_SIGNING_SECRET` to a strong random value and point `PWA_BASE_URL` and `PWA_ORIGIN` at your PWA. Serve the functions:
 
-## Development setup
-
-1. Configure Supabase and apply the database migrations. See the [backend setup and deployment guide](./backend/README.md).
-2. Configure and run the [Android app](./admin-android/README.md) or [customer PWA](./customer-pwa/README.md).
-3. Configure the Supabase Auth custom access-token hook for customer accounts. This is required for customer order permissions; adding the anon key to a client alone is not sufficient.
-4. Deploy the Edge Functions required by the features you enable.
-
-### Typical development sequence
-
-```text
-Start local Supabase → apply/reset migrations → run database tests
-→ configure an app client → deploy/serve required Edge Functions
-→ test table ordering and online ordering separately
+```bash
+npx supabase functions serve --env-file supabase/functions/.env
 ```
 
-## Important configuration
+For hosted Supabase, apply the migrations, deploy the required Edge Functions, and enable `public.custom_access_token_hook` in Auth. If you enable the hook after signing in, sign in again to refresh your role claims. See the [backend deployment guide](./backend/README.md#hosted-deployment).
 
-- Allow `qrdine://auth/callback` in Supabase Auth redirect URLs for Android sign-up confirmation and password recovery.
-- Enable the `public.custom_access_token_hook` Auth hook. Customer accounts require `app_role=customer` in a fresh access token.
-- Online orders require the online-ordering migrations and `online-restaurants` and `online-menu` functions.
-- Table QR ordering uses signed guest tokens and the `QR_SIGNING_SECRET`; keep this secret on the backend only.
-- FCM push notifications are optional. Realtime and in-app refresh behavior remain available without Firebase push configuration.
+### 2. Start the web app
 
-## Documentation
+In a separate terminal, run these commands from the repository root:
 
-- [Backend: local development, database, functions, security, and deployment](./backend/README.md)
-- [Android: setup, authentication, builds, and app capabilities](./admin-android/README.md)
-- [Customer PWA: environment, development, deployment, and ordering flows](./customer-pwa/README.md)
+```bash
+cd customer-pwa
+cp .env.example .env.local
+```
 
-## Security and operations
+Set `NEXT_PUBLIC_SUPABASE_URL` and `NEXT_PUBLIC_SUPABASE_ANON_KEY` to your Supabase project URL and public key. Set `NEXT_PUBLIC_API_BASE` to the same URL with `/functions/v1` appended. Then run:
 
-Use separate Supabase projects for development and production. Review migrations before applying them to a hosted database, back up production data, and deploy client and backend changes in a compatible order. Keep credentials and service secrets out of source control. Configure production email delivery and review privacy/terms content before public release.
+```bash
+npm ci
+npm run dev
+```
+
+Open `http://localhost:3000`. For production build and deployment instructions, see the [web app guide](./customer-pwa/README.md).
+
+### 3. Run the Android app
+
+Open `admin-android/` in Android Studio with JDK 17 and the Android SDK installed. Copy `local.properties.example` to `local.properties` and set `SUPABASE_URL` and `SUPABASE_ANON_KEY`. Allow `qrdine://auth/callback` in Supabase Auth for email confirmation and password recovery.
+
+From `admin-android/`, run the unit tests and build a debug APK:
+
+```bash
+./gradlew testDebugUnitTest assembleDebug
+```
+
+See the [Android guide](./admin-android/README.md) for account setup and optional push notifications.
+
+## Deployment notes
+
+- QR ordering uses signed table links and scoped guest sessions. Deploy `order-cancel` alongside the other guest Edge Functions to enable pending QR order cancellation.
+- Online ordering uses the `online-restaurants` and `online-menu` Edge Functions. Customers can order from restaurants with platform approval and online service enabled.
+- Supabase enforces permissions, order pricing, stock, and discounts. Use the public anon or publishable key in both clients. Keep the service-role key, QR signing secret, and Firebase service credentials on the backend.
+- Firebase Cloud Messaging is optional for Android and browser alerts.
